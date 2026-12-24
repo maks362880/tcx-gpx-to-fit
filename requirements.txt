@@ -1,0 +1,2 @@
+fit-tool==0.10.0
+customtkinter==5.2.2
