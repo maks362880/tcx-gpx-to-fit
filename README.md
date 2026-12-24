@@ -1,5 +1,7 @@
 # FitConverter — конвертер TCX и GPX в FIT для DJI Studio
 
+[English version / English README](README_EN.md)
+
 **FitConverter** — бесплатный офлайн-конвертер спортивных треков **TCX и GPX в Garmin FIT** с графическим интерфейсом для Windows. Подходит для переноса тренировок и GPS-маршрутов в **DJI Studio**, чтобы использовать их как источник данных для Dashboard.
 
 Проект особенно полезен владельцам **Xiaomi Smart Band**, пользователям **Mi Fitness**, а также всем, кому нужно быстро преобразовать файлы **TCX to FIT** или **GPX to FIT** без онлайн-сервисов и загрузки приватных треков в интернет.
@@ -9,6 +11,8 @@
 ## Возможности
 
 - Импорт файлов **TCX** и **GPX 1.0 / 1.1**.
+- Двуязычный интерфейс: переключатель **Русский / English** в верхней части окна.
+- Смещение времени тренировки на пресеты или на своё значение в минутах, включая отрицательные значения.
 - Создание FIT-файлов типа **Activity** для DJI Studio и совместимых приложений.
 - Перенос координат GPS, времени, высоты, дистанции, скорости, пульса и каденса.
 - Поддержка расширений Garmin TrackPointExtension в GPX.
@@ -28,9 +32,24 @@
 5. При необходимости выберите вид спорта и папку сохранения.
 6. Нажмите **«Конвертировать»**.
 
-По умолчанию FIT-файл создаётся рядом с исходным, с тем же именем и расширением `.fit`.
+По умолчанию FIT-файл создаётся рядом с исходным, с тем же именем и расширением `.fit`. Кнопка конвертирования закреплена в нижнем блоке и остаётся видимой при изменении размера окна.
 
 > Windows SmartScreen может предупредить о неподписанном приложении: EXE собран через PyInstaller и не имеет коммерческой цифровой подписи. Исходный код полностью открыт в этом репозитории, а контрольная сумма указана в описании релиза.
+
+## Язык интерфейса
+
+В строке **«Язык / Language»** выберите **Русский** или **English**. Переключение применяется сразу ко всем кнопкам, меню, подписям и системным сообщениям приложения. Выбранный язык не изменяет язык исходного трека или содержимое FIT.
+
+## Смещение времени трека
+
+Если время на часах, камере или в экспортированном треке сбилось, используйте меню **«Смещение времени» / «Time offset»**:
+
+- готовые варианты: **±30 минут, ±1 час, ±2 часа**;
+- **«Свое значение…» / «Custom value…»** — введите смещение в минутах, например `60`, `-30`, `125` или `-90`.
+
+Положительное число сдвигает время **вперёд**, отрицательное — **назад**. Например, если трек отстаёт на 2 часа 15 минут, введите `135`; если опережает на 30 минут — `-30`.
+
+Смещение применяется ко всем отметкам времени и к периоду тренировки, но **не меняет её длительность, координаты, пульс или дистанцию**. Исходный TCX/GPX не перезаписывается.
 
 ## Какие данные переносятся
 
@@ -97,10 +116,17 @@ FitConverter.exe workout.gpx
 FitConverter.exe ride.tcx run.gpx
 ```
 
-Или через Python:
+Смещение времени в командной строке задаётся **в секундах** через `--time-offset`:
 
 ```bat
-python tcx2fit_gui.py workout.gpx ride.tcx
+FitConverter.exe --time-offset 3600 workout.gpx
+FitConverter.exe --time-offset -5400 workout.gpx
+```
+
+Первый пример добавляет 1 час, второй убирает 1 час 30 минут. Через Python команда выглядит так:
+
+```bat
+python tcx2fit_gui.py --time-offset 3600 workout.gpx
 ```
 
 Каждый входной файл преобразуется в отдельный FIT рядом с исходником.
@@ -130,12 +156,13 @@ python -m pip install fit-tool
 | `tcx2fit_gui.py` | GUI, разбор TCX/GPX и создание FIT |
 | `build_exe.bat` | Автоматическая сборка EXE одним двойным щелчком |
 | `requirements.txt` | Зафиксированные версии зависимостей |
+| `README_EN.md` | Полная английская версия описания |
 
 ## English summary
 
-**FitConverter is a free offline TCX/GPX to Garmin FIT converter for Windows.** It helps import Xiaomi Smart Band / Mi Fitness workouts and GPS activities into DJI Studio Dashboard. It includes a desktop GUI, batch conversion, heart-rate and cadence support, and a one-click BAT script for building a standalone EXE with PyInstaller.
+**FitConverter is a free offline TCX/GPX to Garmin FIT converter for Windows.** It helps import Xiaomi Smart Band / Mi Fitness workouts and GPS activities into DJI Studio Dashboard. The app supports Russian and English UI, time-shift correction, heart rate, cadence, batch conversion and a one-click BAT build script. Read the full [English documentation](README_EN.md).
 
-**Search keywords:** TCX to FIT, GPX to FIT, TCX GPX FIT converter, Garmin FIT converter, DJI Studio Dashboard GPS, DJI Studio telemetry, Mi Fitness to FIT, Xiaomi Smart Band FIT, GPS track converter, Windows FIT converter, конвертер TCX в FIT, конвертер GPX в FIT, конвертер для DJI Studio, треки Xiaomi в FIT.
+**Search keywords:** TCX to FIT, GPX to FIT, TCX GPX FIT converter, Garmin FIT converter, DJI Studio Dashboard GPS, DJI Studio telemetry, Mi Fitness to FIT, Xiaomi Smart Band FIT, GPS track converter, time shift GPX FIT, fix incorrect workout timestamp, Windows FIT converter, конвертер TCX в FIT, конвертер GPX в FIT, сдвиг времени трека, конвертер для DJI Studio, треки Xiaomi в FIT.
 
 ## Автор
 

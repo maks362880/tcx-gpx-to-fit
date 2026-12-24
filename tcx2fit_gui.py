@@ -246,9 +246,13 @@ def fill_missing(points):
     return points
 
 
-def convert_to_fit(input_path, fit_path, sport_override=None):
-    """Конвертирует TCX или GPX в FIT и проверяет результат обратным чтением."""
+def convert_to_fit(input_path, fit_path, sport_override=None, time_offset_s=0):
+    """Конвертирует TCX или GPX в FIT; time_offset_s сдвигает время в секундах."""
     sport_str, points, calories = parse_activity(input_path)
+    offset_ms = int(round(float(time_offset_s) * 1000))
+    if offset_ms:
+        for p in points:
+            p["ms"] += offset_ms
     points = fill_missing(points)
 
     sport = SPORT_MAP.get(sport_str.lower(), Sport.GENERIC)
@@ -349,12 +353,16 @@ def convert_to_fit(input_path, fit_path, sport_override=None):
         "max_speed": max_speed,
         "has_gps": any(p["lat"] is not None for p in points),
         "has_hr": bool(hrs),
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+        "time_offset_s": float(time_offset_s),
     }
 
 
-def convert_tcx_to_fit(tcx_path, fit_path, sport_override=None):
+def convert_tcx_to_fit(tcx_path, fit_path, sport_override=None, time_offset_s=0):
     """Старое имя функции сохранено для совместимости; GPX тоже поддерживается."""
-    return convert_to_fit(tcx_path, fit_path, sport_override=sport_override)
+    return convert_to_fit(tcx_path, fit_path, sport_override=sport_override,
+                          time_offset_s=time_offset_s)
 
 
 # ---------------------------------------------------------------- GUI
@@ -366,39 +374,171 @@ def run_gui():
         if exc.name != "customtkinter":
             raise
         raise SystemExit(
-            "Не установлена библиотека customtkinter.\n"
-            "Выполните: python -m pip install customtkinter\n"
-            "Затем снова запустите tcx2fit_gui.py"
+            "CustomTkinter is not installed. Run: python -m pip install customtkinter"
         ) from None
     from tkinter import filedialog, messagebox
 
+    TEXTS = {
+        "ru": {
+            "window_title": "TCX / GPX → FIT · конвертер для DJI Studio",
+            "title": "TCX / GPX → FIT конвертер",
+            "subtitle": "Mi Fitness / Xiaomi / GPS → Garmin FIT для DJI Studio Dashboard",
+            "language": "Язык / Language:",
+            "add": "＋ Файлы TCX/GPX", "folder": "📁 Папка", "clear": "✖ Очистить",
+            "files_count": "Файлов: {}", "sport": "Вид спорта:",
+            "offset": "Смещение времени:", "save": "Сохранять:",
+            "same_dir": "Рядом с исходным файлом", "change": "Изменить…",
+            "convert": "▶ Конвертировать",
+            "sport_auto": "Авто (из файла)", "sport_running": "Бег",
+            "sport_cycling": "Велосипед", "sport_walking": "Ходьба", "sport_generic": "Другое",
+            "offset_zero": "Без смещения", "offset_p1h": "+1 час", "offset_m1h": "−1 час",
+            "offset_p2h": "+2 часа", "offset_m2h": "−2 часа", "offset_p30m": "+30 минут",
+            "offset_m30m": "−30 минут", "offset_other": "Свое значение…", "minutes_short": "мин",
+            "custom_title": "Смещение времени",
+            "custom_prompt": "Введите смещение в минутах (например: 60, -30, -90):",
+            "bad_offset": "Введите число в минутах. Используйте минус для сдвига назад.",
+            "pick_files": "Выберите TCX- или GPX-файлы", "pick_folder": "Выберите папку с TCX или GPX",
+            "pick_save": "Куда сохранять FIT", "file_types": "Треки TCX и GPX",
+            "no_files_title": "Нет файлов", "no_files": "Сначала добавьте TCX- или GPX-файлы.",
+            "yes": "да", "no": "НЕТ", "hr_no": "нет", "ok_count": "записей",
+            "min_unit": "мин", "gps": "GPS", "hr": "пульс",
+            "done_summary": "— Готово: успешно {ok}, ошибок {fail} —",
+            "done": "Готово", "done_ok": "Сконвертировано файлов: {}",
+            "in_dir": "в папке:",
+        },
+        "en": {
+            "window_title": "TCX / GPX → FIT · DJI Studio Converter",
+            "title": "TCX / GPX → FIT Converter",
+            "subtitle": "Mi Fitness / Xiaomi / GPS → Garmin FIT for DJI Studio Dashboard",
+            "language": "Language / Язык:",
+            "add": "＋ TCX/GPX Files", "folder": "📁 Folder", "clear": "✖ Clear",
+            "files_count": "Files: {}", "sport": "Sport:",
+            "offset": "Time offset:", "save": "Save to:",
+            "same_dir": "Next to source file", "change": "Change…",
+            "convert": "▶ Convert to FIT",
+            "sport_auto": "Auto (from file)", "sport_running": "Running",
+            "sport_cycling": "Cycling", "sport_walking": "Walking", "sport_generic": "Other",
+            "offset_zero": "No offset", "offset_p1h": "+1 hour", "offset_m1h": "−1 hour",
+            "offset_p2h": "+2 hours", "offset_m2h": "−2 hours", "offset_p30m": "+30 minutes",
+            "offset_m30m": "−30 minutes", "offset_other": "Custom value…", "minutes_short": "min",
+            "custom_title": "Time offset",
+            "custom_prompt": "Enter offset in minutes (for example: 60, -30, -90):",
+            "bad_offset": "Enter a number in minutes. Use a negative value to move time backward.",
+            "pick_files": "Select TCX or GPX files", "pick_folder": "Select folder with TCX or GPX files",
+            "pick_save": "Where to save FIT files", "file_types": "TCX and GPX tracks",
+            "no_files_title": "No files", "no_files": "Add TCX or GPX files first.",
+            "yes": "yes", "no": "NO", "hr_no": "no", "ok_count": "records",
+            "min_unit": "min", "gps": "GPS", "hr": "HR",
+            "done_summary": "— Done: {ok} succeeded, {fail} failed —",
+            "done": "Done", "done_ok": "Files converted: {}",
+            "in_dir": "Folder:",
+        },
+    }
+
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("blue")
-
     app = ctk.CTk()
-    app.title("TCX / GPX → FIT · конвертер для DJI Studio")
-    app.geometry("700x640")
-    app.minsize(640, 600)
-
+    app.geometry("780x780")
+    app.minsize(700, 680)
+    language = {"code": "ru"}
     files = []
+    pad = {"padx": 16, "pady": 5}
 
-    pad = {"padx": 16, "pady": 6}
+    def t(key):
+        return TEXTS[language["code"]][key]
 
-    title = ctk.CTkLabel(app, text="TCX / GPX → FIT конвертер",
-                         font=ctk.CTkFont(size=22, weight="bold"))
+    title = ctk.CTkLabel(app, text="", font=ctk.CTkFont(size=22, weight="bold"))
     title.pack(**pad)
-    sub = ctk.CTkLabel(
-        app,
-        text="Mi Fitness (Xiaomi Smart Band 9 Pro) → Garmin FIT для Dashboard в DJI Studio",
-        text_color="#9aa0a6")
-    sub.pack(padx=16, pady=(0, 8))
+    sub = ctk.CTkLabel(app, text="", text_color="#9aa0a6")
+    sub.pack(padx=16, pady=(0, 4))
 
-    # --- список файлов
+    # Нижний блок создаём заранее и закрепляем: кнопка всегда остаётся в окне.
+    footer = ctk.CTkFrame(app, fg_color="transparent")
+    footer.pack(side="bottom", fill="x", padx=16, pady=(4, 14))
+    progress = ctk.CTkProgressBar(footer)
+    progress.pack(fill="x", pady=(0, 8))
+    progress.set(0)
+    convert_btn = ctk.CTkButton(footer, text="", height=44,
+                                font=ctk.CTkFont(size=15, weight="bold"))
+    convert_btn.pack(fill="x")
+
+    lang_row = ctk.CTkFrame(app, fg_color="transparent")
+    lang_row.pack(fill="x", padx=16, pady=(0, 2))
+    lang_label = ctk.CTkLabel(lang_row, text="")
+    lang_label.pack(side="left", padx=(4, 6))
+    lang_var = ctk.StringVar(value="Русский")
+    lang_menu = ctk.CTkOptionMenu(
+        lang_row, variable=lang_var, width=150, values=["Русский", "English"],
+        command=lambda value: (language.update(code="ru" if value == "Русский" else "en"), apply_language()))
+    lang_menu.pack(side="left", padx=4)
+
     list_frame = ctk.CTkFrame(app)
     list_frame.pack(fill="both", expand=True, **pad)
-    list_box = ctk.CTkScrollableFrame(list_frame, height=150)
+    list_box = ctk.CTkScrollableFrame(list_frame, height=130)
     list_box.pack(fill="both", expand=True, padx=8, pady=8)
     list_rows = []
+
+    btn_row = ctk.CTkFrame(app, fg_color="transparent")
+    btn_row.pack(fill="x", **pad)
+    add_btn = ctk.CTkButton(btn_row, text="")
+    folder_btn = ctk.CTkButton(btn_row, text="")
+    clear_btn = ctk.CTkButton(btn_row, text="", fg_color="#5f6368", hover_color="#80868b")
+    add_btn.pack(side="left", padx=4)
+    folder_btn.pack(side="left", padx=4)
+    clear_btn.pack(side="left", padx=4)
+    count_lbl = ctk.CTkLabel(btn_row, text="")
+    count_lbl.pack(side="right", padx=8)
+
+    opt_frame = ctk.CTkFrame(app, fg_color="transparent")
+    opt_frame.pack(fill="x", **pad)
+    sport_row = ctk.CTkFrame(opt_frame, fg_color="transparent")
+    sport_row.pack(fill="x")
+    offset_row = ctk.CTkFrame(opt_frame, fg_color="transparent")
+    offset_row.pack(fill="x", pady=(5, 0))
+    sport_label = ctk.CTkLabel(sport_row, text="", width=150, anchor="w")
+    sport_label.pack(side="left", padx=(4, 6))
+    sport_var = ctk.StringVar()
+    sport_menu = ctk.CTkOptionMenu(sport_row, variable=sport_var, width=210)
+    sport_menu.pack(side="left", padx=4)
+    offset_label = ctk.CTkLabel(offset_row, text="", width=150, anchor="w")
+    offset_label.pack(side="left", padx=(4, 6))
+    offset_var = ctk.StringVar()
+    offset_menu = ctk.CTkOptionMenu(offset_row, variable=offset_var, width=210)
+    offset_menu.pack(side="left", padx=4)
+
+    out_var = ctk.StringVar()
+    out_dir = {"path": None}
+    out_frame = ctk.CTkFrame(app, fg_color="transparent")
+    out_frame.pack(fill="x", **pad)
+    out_label = ctk.CTkLabel(out_frame, text="")
+    out_label.pack(side="left", padx=(4, 6))
+    out_value = ctk.CTkLabel(out_frame, textvariable=out_var, text_color="#9aa0a6", anchor="w")
+    out_value.pack(side="left", fill="x", expand=True, padx=4)
+    out_btn = ctk.CTkButton(out_frame, text="", width=110)
+    out_btn.pack(side="right", padx=4)
+
+    log_box = ctk.CTkTextbox(app, height=120, font=ctk.CTkFont(family="Consolas", size=12))
+    log_box.pack(fill="both", expand=True, **pad)
+    log_box.configure(state="disabled")
+
+    SPORT_VALUES = {
+        "auto": None, "running": Sport.RUNNING, "cycling": Sport.CYCLING,
+        "walking": Sport.WALKING, "generic": Sport.GENERIC,
+    }
+    SPORT_LABEL_KEYS = {
+        "auto": "sport_auto", "running": "sport_running", "cycling": "sport_cycling",
+        "walking": "sport_walking", "generic": "sport_generic",
+    }
+    OFFSET_PRESETS = {
+        "zero": (0, "offset_zero"), "p1h": (3600, "offset_p1h"),
+        "m1h": (-3600, "offset_m1h"), "p2h": (7200, "offset_p2h"),
+        "m2h": (-7200, "offset_m2h"), "p30m": (1800, "offset_p30m"),
+        "m30m": (-1800, "offset_m30m"),
+    }
+    sport_key = {"value": "auto"}
+    offset_key = {"value": "zero"}
+    offset_seconds = {"value": 0}
+    sport_by_label, offset_by_label = {}, {}
 
     def refresh_list():
         for w in list_rows:
@@ -409,24 +549,20 @@ def run_gui():
                                font=ctk.CTkFont(size=12))
             lbl.pack(fill="x", padx=4, pady=1)
             list_rows.append(lbl)
-        count_lbl.configure(text=f"Файлов: {len(files)}")
-
-    btn_row = ctk.CTkFrame(app, fg_color="transparent")
-    btn_row.pack(fill="x", **pad)
+        count_lbl.configure(text=t("files_count").format(len(files)))
 
     def add_files():
         paths = filedialog.askopenfilenames(
-            title="Выберите TCX- или GPX-файлы",
-            filetypes=[("Треки TCX и GPX", "*.tcx *.gpx"),
-                       ("TCX файлы", "*.tcx"), ("GPX файлы", "*.gpx"),
-                       ("Все файлы", "*.*")])
+            title=t("pick_files"),
+            filetypes=[(t("file_types"), "*.tcx *.gpx"),
+                       ("TCX", "*.tcx"), ("GPX", "*.gpx"), ("*.*", "*.*")])
         for p in paths:
             if p not in files:
                 files.append(p)
         refresh_list()
 
     def add_folder():
-        d = filedialog.askdirectory(title="Выберите папку с TCX или GPX")
+        d = filedialog.askdirectory(title=t("pick_folder"))
         if d:
             for name in sorted(os.listdir(d)):
                 if name.lower().endswith((".tcx", ".gpx")):
@@ -439,49 +575,87 @@ def run_gui():
         files.clear()
         refresh_list()
 
-    ctk.CTkButton(btn_row, text="＋ Файлы TCX/GPX", command=add_files).pack(side="left", padx=4)
-    ctk.CTkButton(btn_row, text="📁 Папка", command=add_folder).pack(side="left", padx=4)
-    ctk.CTkButton(btn_row, text="✖ Очистить", fg_color="#5f6368",
-                  hover_color="#80868b", command=clear_files).pack(side="left", padx=4)
-    count_lbl = ctk.CTkLabel(btn_row, text="Файлов: 0")
-    count_lbl.pack(side="right", padx=8)
-
-    # --- опции
-    opt_frame = ctk.CTkFrame(app, fg_color="transparent")
-    opt_frame.pack(fill="x", **pad)
-
-    ctk.CTkLabel(opt_frame, text="Вид спорта:").pack(side="left", padx=(4, 6))
-    sport_var = ctk.StringVar(value="Авто (из файла)")
-    sport_menu = ctk.CTkOptionMenu(
-        opt_frame, variable=sport_var, width=180,
-        values=["Авто (из файла)", "Бег", "Велосипед", "Ходьба", "Другое"])
-    sport_menu.pack(side="left", padx=4)
-
-    out_var = ctk.StringVar(value="Рядом с исходным файлом")
-    out_dir = {"path": None}
-
     def pick_out():
-        d = filedialog.askdirectory(title="Куда сохранять FIT")
+        d = filedialog.askdirectory(title=t("pick_save"))
         if d:
             out_dir["path"] = d
             out_var.set(d)
 
-    out_frame = ctk.CTkFrame(app, fg_color="transparent")
-    out_frame.pack(fill="x", **pad)
-    ctk.CTkLabel(out_frame, text="Сохранять:").pack(side="left", padx=(4, 6))
-    ctk.CTkLabel(out_frame, textvariable=out_var, text_color="#9aa0a6",
-                 anchor="w").pack(side="left", fill="x", expand=True, padx=4)
-    ctk.CTkButton(out_frame, text="Изменить…", width=110,
-                  command=pick_out).pack(side="right", padx=4)
+    def on_sport(value):
+        if value in sport_by_label:
+            sport_key["value"] = sport_by_label[value]
 
-    # --- прогресс и лог
-    progress = ctk.CTkProgressBar(app)
-    progress.pack(fill="x", **pad)
-    progress.set(0)
+    def custom_offset_text():
+        minutes = offset_seconds["value"] / 60
+        return f"{minutes:+g} {t('minutes_short')}"
 
-    log_box = ctk.CTkTextbox(app, height=140, font=ctk.CTkFont(family="Consolas", size=12))
-    log_box.pack(fill="both", **pad)
-    log_box.configure(state="disabled")
+    def current_offset_text():
+        key = offset_key["value"]
+        return t(OFFSET_PRESETS[key][1]) if key in OFFSET_PRESETS else custom_offset_text()
+
+    def apply_offset_labels():
+        offset_by_label.clear()
+        labels = []
+        for key, (_, label_key) in OFFSET_PRESETS.items():
+            label = t(label_key)
+            offset_by_label[label] = key
+            labels.append(label)
+        other = t("offset_other")
+        offset_by_label[other] = "other"
+        labels.append(other)
+        offset_menu.configure(values=labels)
+        offset_var.set(current_offset_text())
+
+    def on_offset(value):
+        key = offset_by_label.get(value)
+        if key in OFFSET_PRESETS:
+            offset_key["value"] = key
+            offset_seconds["value"] = OFFSET_PRESETS[key][0]
+        elif key == "other":
+            dialog = ctk.CTkInputDialog(text=t("custom_prompt"), title=t("custom_title"))
+            answer = dialog.get_input()
+            if answer:
+                try:
+                    minutes = float(answer.strip().replace(",", "."))
+                    offset_seconds["value"] = minutes * 60
+                    offset_key["value"] = "custom"
+                except ValueError:
+                    messagebox.showwarning(t("custom_title"), t("bad_offset"))
+        apply_offset_labels()
+
+    add_btn.configure(command=add_files)
+    folder_btn.configure(command=add_folder)
+    clear_btn.configure(command=clear_files)
+    out_btn.configure(command=pick_out)
+    sport_menu.configure(command=on_sport)
+    offset_menu.configure(command=on_offset)
+
+    def apply_language():
+        app.title(t("window_title"))
+        title.configure(text=t("title"))
+        sub.configure(text=t("subtitle"))
+        lang_label.configure(text=t("language"))
+        add_btn.configure(text=t("add"))
+        folder_btn.configure(text=t("folder"))
+        clear_btn.configure(text=t("clear"))
+        sport_label.configure(text=t("sport"))
+        offset_label.configure(text=t("offset"))
+        out_label.configure(text=t("save"))
+        out_btn.configure(text=t("change"))
+        convert_btn.configure(text=t("convert"))
+
+        sport_by_label.clear()
+        sport_labels = []
+        for key, label_key in SPORT_LABEL_KEYS.items():
+            label = t(label_key)
+            sport_by_label[label] = key
+            sport_labels.append(label)
+        sport_menu.configure(values=sport_labels)
+        sport_var.set(t(SPORT_LABEL_KEYS[sport_key["value"]]))
+        apply_offset_labels()
+        if out_dir["path"] is None:
+            out_var.set(t("same_dir"))
+        count_lbl.configure(text=t("files_count").format(len(files)))
 
     def log(msg):
         log_box.configure(state="normal")
@@ -489,48 +663,35 @@ def run_gui():
         log_box.see("end")
         log_box.configure(state="disabled")
 
-    convert_btn = ctk.CTkButton(app, text="▶ Конвертировать", height=44,
-                                font=ctk.CTkFont(size=15, weight="bold"))
-    convert_btn.pack(fill="x", padx=16, pady=(6, 16))
-
-    SPORT_CHOICES = {
-        "Авто (из файла)": None,
-        "Бег": Sport.RUNNING,
-        "Велосипед": Sport.CYCLING,
-        "Ходьба": Sport.WALKING,
-        "Другое": Sport.GENERIC,
-    }
-
     def do_convert():
         ok, fail = 0, 0
-        override = SPORT_CHOICES[sport_var.get()]
+        override = SPORT_VALUES[sport_key["value"]]
         for i, src in enumerate(files, 1):
             try:
                 base = os.path.splitext(os.path.basename(src))[0] + ".fit"
                 dst_dir = out_dir["path"] or os.path.dirname(src)
                 fit_path = os.path.join(dst_dir, base)
-                info = convert_to_fit(src, fit_path, sport_override=override)
+                info = convert_to_fit(src, fit_path, sport_override=override,
+                                      time_offset_s=offset_seconds["value"])
                 log(f"✔ {os.path.basename(src)} → {os.path.basename(fit_path)} | "
-                    f"{info['records_written']} записей, "
-                    f"{info['distance_m']:.0f} м, "
-                    f"{info['duration_s'] / 60:.1f} мин, "
-                    f"GPS:{'да' if info['has_gps'] else 'НЕТ'}, "
-                    f"пульс:{'да' if info['has_hr'] else 'нет'}")
+                    f"{info['records_written']} {t('ok_count')}, "
+                    f"{info['distance_m']:.0f} m, "
+                    f"{info['duration_s'] / 60:.1f} {t('min_unit')}, "
+                    f"{t('gps')}:{'✔' if info['has_gps'] else t('no')}, "
+                    f"{t('hr')}:{'✔' if info['has_hr'] else t('hr_no')}")
                 ok += 1
             except Exception as e:
                 log(f"✖ {os.path.basename(src)}: {e}")
                 fail += 1
             progress.set(i / len(files))
-        log(f"— Готово: успешно {ok}, ошибок {fail} —")
+        log(t("done_summary").format(ok=ok, fail=fail))
         if fail == 0 and ok > 0:
-            messagebox.showinfo("Готово",
-                                f"Сконвертировано файлов: {ok}\n"
-                                f"FIT-файлы лежат рядом с исходными"
-                                + ("" if not out_dir["path"] else f"\nв папке:\n{out_dir['path']}"))
+            where = ("\n" + t("in_dir") + f"\n{out_dir['path']}") if out_dir["path"] else f"\n({t('same_dir')})"
+            messagebox.showinfo(t("done"), t("done_ok").format(ok) + where)
 
     def start_convert():
         if not files:
-            messagebox.showwarning("Нет файлов", "Сначала добавьте TCX- или GPX-файлы.")
+            messagebox.showwarning(t("no_files_title"), t("no_files"))
             return
         convert_btn.configure(state="disabled")
         progress.set(0)
@@ -547,6 +708,7 @@ def run_gui():
         threading.Thread(target=worker, daemon=True).start()
 
     convert_btn.configure(command=start_convert)
+    apply_language()
     app.mainloop()
 
 
@@ -554,15 +716,22 @@ def run_gui():
 
 def run_cli(argv):
     if len(argv) < 2:
-        print("Использование: tcx2fit_gui.py файл1.tcx|gpx [файл2 ...]")
-        print("Без аргументов запускается графический интерфейс.")
+        print("Использование: tcx2fit_gui.py [--time-offset СЕКУНДЫ] файл1.tcx|gpx [файл2 ...]")
+        print("Usage: tcx2fit_gui.py [--time-offset SECONDS] file1.tcx|gpx [file2 ...]")
+        print("Без аргументов запускается GUI. / Without arguments the GUI opens.")
         return 1
+    import argparse
+    parser = argparse.ArgumentParser(description="TCX / GPX → FIT converter")
+    parser.add_argument("files", nargs="+", help="Input .tcx or .gpx files")
+    parser.add_argument("--time-offset", type=float, default=0.0, metavar="SECONDS",
+                        help="Shift activity time in seconds (may be negative)")
+    args = parser.parse_args(argv[1:])
     rc = 0
-    for src in argv[1:]:
+    for src in args.files:
         try:
             fit_path = os.path.splitext(src)[0] + ".fit"
-            info = convert_to_fit(src, fit_path)
-            print(f"OK {src} -> {fit_path} ({info['records_written']} записей)")
+            info = convert_to_fit(src, fit_path, time_offset_s=args.time_offset)
+            print(f"OK {src} -> {fit_path} ({info['records_written']} records)")
         except Exception as e:
             print(f"FAIL {src}: {e}")
             rc = 1
